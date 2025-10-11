@@ -3,6 +3,7 @@ from dotenv import load_dotenv
 from langchain_core.prompts import PromptTemplate
 from langchain_core.tools import render_text_description, tool
 from langchain.agents.output_parsers import ReActSingleInputOutputParser
+from langchain.agents.format_scratchpad import format_log_to_str
 from langchain.schema import AgentAction, AgentFinish
 from langchain.tools import Tool
 from langchain_openai import ChatOpenAI
@@ -45,7 +46,7 @@ if __name__ == "__main__":
     Begin!
 
     Question: {input}
-    Thought:
+    Thought: {agent_scratchpad}
     """
     prompt = PromptTemplate.from_template(template=template).partial(
         tools=render_text_description(tools),
@@ -56,8 +57,18 @@ if __name__ == "__main__":
         temperature=0,
         stop=["\nObservation", "Observation:", "Observation"],
     )
-    agent = {"input": lambda x: x["input"]} | prompt | llm | ReActSingleInputOutputParser()  
-    agent_step: Union[AgentAction, AgentFinish] = agent.invoke({"input": "What is the length of the 'DOG' in characters?"})
+    intermediate_steps = []
+    agent = {
+        "input": lambda x: x["input"],
+        "agent_scratchpad": lambda x: format_log_to_str(x["agent_scratchpad"]),
+     } | prompt | llm | ReActSingleInputOutputParser()  
+    
+    agent_step: Union[AgentAction, AgentFinish] = agent.invoke(
+        {
+            "input": "What is the length of the 'DOG' in characters?",
+            "agent_scratchpad": intermediate_steps,
+        }
+    )
     print(agent_step)
 
     if isinstance(agent_step, AgentAction):
@@ -66,3 +77,13 @@ if __name__ == "__main__":
         tool_input = agent_step.tool_input
         observation = tool_to_use.func(str(tool_input))
         print(f"Observation: {observation}")
+        intermediate_steps.append((agent_step, str(observation)))
+    
+    agent_step: Union[AgentAction, AgentFinish] = agent.invoke(
+        {
+            "input": "What is the length of the 'DOG' in characters?",
+            "agent_scratchpad": intermediate_steps,
+        }
+    )
+    if isinstance(agent_step, AgentFinish):
+        print(f"Final Answer: {agent_step.return_values['output']}")
