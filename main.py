@@ -8,6 +8,8 @@ from langchain.schema import AgentAction, AgentFinish
 from langchain.tools import Tool
 from langchain_openai import ChatOpenAI
 
+from callbacks import AgentCallbackHandler
+
 load_dotenv()
 
 
@@ -56,6 +58,7 @@ if __name__ == "__main__":
     llm = ChatOpenAI(
         temperature=0,
         stop=["\nObservation", "Observation:", "Observation"],
+        callbacks=[AgentCallbackHandler()],
     )
     intermediate_steps = []
     agent = {
@@ -63,27 +66,23 @@ if __name__ == "__main__":
         "agent_scratchpad": lambda x: format_log_to_str(x["agent_scratchpad"]),
      } | prompt | llm | ReActSingleInputOutputParser()  
     
-    agent_step: Union[AgentAction, AgentFinish] = agent.invoke(
-        {
-            "input": "What is the length of the 'DOG' in characters?",
-            "agent_scratchpad": intermediate_steps,
-        }
-    )
-    print(agent_step)
+    agent_step = ""
+    while not isinstance(agent_step, AgentFinish):
+        agent_step: Union[AgentAction, AgentFinish] = agent.invoke(
+            {
+                "input": "What is the length of the 'DOG' in characters?",
+                "agent_scratchpad": intermediate_steps,
+            }
+        )
+        print(agent_step)
 
-    if isinstance(agent_step, AgentAction):
-        tool_name = agent_step.tool
-        tool_to_use = find_tool_by_tool_name(tools, tool_name)
-        tool_input = agent_step.tool_input
-        observation = tool_to_use.func(str(tool_input))
-        print(f"Observation: {observation}")
-        intermediate_steps.append((agent_step, str(observation)))
-    
-    agent_step: Union[AgentAction, AgentFinish] = agent.invoke(
-        {
-            "input": "What is the length of the 'DOG' in characters?",
-            "agent_scratchpad": intermediate_steps,
-        }
-    )
+        if isinstance(agent_step, AgentAction):
+            tool_name = agent_step.tool
+            tool_to_use = find_tool_by_tool_name(tools, tool_name)
+            tool_input = agent_step.tool_input
+            observation = tool_to_use.func(str(tool_input))
+            print(f"Observation: {observation}")
+            intermediate_steps.append((agent_step, str(observation)))
+
     if isinstance(agent_step, AgentFinish):
         print(f"Final Answer: {agent_step.return_values['output']}")
